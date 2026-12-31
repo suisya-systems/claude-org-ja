@@ -16,14 +16,30 @@ clean_at() { # <sha>: HEAD is that commit and no file is edited or untracked (ig
         out=$(git status --porcelain --untracked-files=normal --ignore-submodules=none) && [ -z "$out" ]
 }
 
+post() { # <owner/repo> <sha> <state> <description>
+    gh api "repos/$1/statuses/$2" -f state="$3" -f context=local-tests -f description="$4" >/dev/null
+}
+
+# A commit that was marked and then fails must not keep its success mark on GitHub.
+fail() { # <sha> <reason>
+    local repo
+    if [ -f "$records/$1.marked" ]; then
+        while read -r repo; do
+            post "$repo" "$1" failure "failed on a later local run" ||
+                echo "WARNING: could not withdraw the success mark of $1 on $repo" >&2
+        done <"$records/$1.marked"
+    fi
+    die "$2"
+}
+
 run() {
     local sha record
     sha=$(git rev-parse --verify -q "${1:-HEAD}^{commit}") || die "no such commit: ${1:-}"
     record=$records/$sha
     rm -f "$record"
     clean_at "$sha" || die "check out $sha first, with no edited or untracked files"
-    bash -e -o pipefail -c "$TEST_COMMAND" </dev/null || die "the tests failed"
-    clean_at "$sha" || die "the working copy changed while the tests ran"
+    bash -e -o pipefail -c "$TEST_COMMAND" </dev/null || fail "$sha" "the tests failed"
+    clean_at "$sha" || fail "$sha" "the working copy changed while the tests ran"
     mkdir -p "$records" && printf '%s\n' "$TEST_COMMAND" >"$record" || die "cannot write $record"
     echo "PASSED: $sha"
     echo "after the push: $0 mark $sha --repo <OWNER/REPO>"
@@ -35,8 +51,9 @@ mark() {
     [[ $sha =~ ^[0-9a-f]{40}$ && $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage
     [ -f "$records/$sha" ] || die "no passed run is recorded for $sha; run it first"
     [ "$(cat "$records/$sha")" = "$TEST_COMMAND" ] || die "TEST_COMMAND changed since the run; run again"
-    gh api "repos/$repo/statuses/$sha" -f state=success -f context=local-tests \
-        -f description="all tests passed locally" >/dev/null || die "could not post the mark"
+    # Noted before posting: a mark that may be there is withdrawn by a later failed run.
+    echo "$repo" >>"$records/$sha.marked" || die "cannot write $records/$sha.marked"
+    post "$repo" "$sha" success "all tests passed locally" || die "could not post the mark"
     echo "MARKED: $sha"
 }
 
