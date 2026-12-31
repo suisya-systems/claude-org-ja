@@ -28,6 +28,7 @@ fail() { # <sha> <reason>
             post "$repo" "$1" failure "failed on a later local run" ||
                 echo "WARNING: could not withdraw the success mark of $1 on $repo" >&2
         done <"$records/$1.marked"
+        echo "NOTE: a CI run that already passed stays green. Re-run it, and do not merge this commit." >&2
     fi
     die "$2"
 }

@@ -47,6 +47,7 @@ bash tools/journal_append.sh light_ci_offered repo=<OWNER/REPO> task=<task_id>
 ## 限界
 
 - 印を付けるのは窓口で、第三者の検査ではない。手でも付けられ、workflow は PR の側の内容で動く。防げるのは、テストの回し忘れと、落ちたままのマージ
+- 印を取り下げても、実行済みの CI の合格は残る。印を付けたコミットが後の `run` で落ちると印は `failure` になるが、合格した `local-tests-passed` と記録済みの `ci_completed` はそのままで、ゲートは通りうる。そのコミットはマージせず、直したコミットを出す（CI を実行し直せば落ちる）
 - main と合わせた後の結果は回さない
 - 非公開リポジトリでは GitHub Actions の無料枠を使う
 - 無視されるファイルは作業コピーに残ったまま使う
