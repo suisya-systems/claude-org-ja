@@ -59,7 +59,10 @@ before gh runs, with each line shown. Negation is not read, because GitHub
 does not read it. A PR it created gets its records in the same call:
 ``pr_opened`` (task, pr, url, repo, ``source=presubmit_pr``) and the run's
 ``pr_url`` / ``pr_state`` / ``branch`` through ``tools/set_run_pr_open.py``
-(nothing to record by hand). Last line ``PRESUBMIT_PR: created <url>`` /
+(nothing to record by hand). After ``--create``, a repository without CI that
+has not been offered one yet (no ``light_ci_offered`` event) gets one line
+``LIGHT_CI: offer repo=R`` (docs/operations/light-ci.md); a failed lookup gets
+``LIGHT_CI: unknown repo=R (...)`` and changes nothing else. Last line ``PRESUBMIT_PR: created <url>`` /
 ``PRESUBMIT_PR: edited #N`` / ``PRESUBMIT_PR: refused: <reason>``; exit 0 / 1.
 
 ``hook`` -- the decision of ``.hooks/gate-presubmit-before-push.sh``. For an
@@ -93,6 +96,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 
 try:
     import fcntl
@@ -414,6 +418,43 @@ def closing_refs(text: str) -> list[tuple[str, Optional[str], int]]:
     return out
 
 
+# -- light CI ----------------------------------------------------------------
+
+def _gh(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["gh", *args], capture_output=True, text=True, timeout=10)
+
+
+def _gh_value(*args: str) -> str:
+    proc = _gh(*args)
+    if proc.returncode != 0 or not proc.stdout.strip():
+        raise RuntimeError(proc.stderr.strip()[:200] or "gh printed nothing")
+    return proc.stdout.strip()
+
+
+def _light_ci_line(conn, repo: str, url: str) -> Optional[str]:
+    """``LIGHT_CI: offer|unknown ...`` for the PR just created, or None. Never raises."""
+    try:
+        for (raw,) in conn.execute("SELECT payload_json FROM events WHERE kind = 'light_ci_offered'"):
+            if str(json.loads(raw or "{}").get("repo", "")).lower() == repo.lower():
+                return None
+        # The base of the PR as GitHub has it (gh may pick another than the default branch).
+        base = _gh_value("pr", "view", url, "--repo", repo, "--json", "baseRefName", "--jq", ".baseRefName")
+        sha = _gh_value("api", f"repos/{repo}/commits/{quote(base)}", "--jq", ".sha")
+        for what in ("status", "check-runs"):
+            if int(_gh_value("api", f"repos/{repo}/commits/{sha}/{what}", "--jq", ".total_count")):
+                return None
+        # Read last: after the two calls above answered, a 404 means absent, not forbidden.
+        found = _gh("api", f"repos/{repo}/contents/.github/workflows?ref={sha}", "--jq", ".[].name")
+        if found.returncode == 0:
+            return None
+        if "HTTP 404" not in found.stderr:
+            raise RuntimeError(found.stderr.strip()[:200])
+        return f"LIGHT_CI: offer repo={repo}"
+    except Exception as exc:  # noqa: BLE001 - advisory only: the PR is already created
+        why = " ".join(str(exc).split())
+        return f"LIGHT_CI: unknown repo={repo} (could not tell whether it has CI: {why})"
+
+
 def cmd_pr(root: Path, db_path: Path, args) -> int:
     conn = connect(db_path)
     try:
@@ -473,6 +514,9 @@ def cmd_pr(root: Path, db_path: Path, args) -> int:
                                payload={"task": args.task, "pr": int(created.group(2)), "url": created.group(0),
                                         "repo": created.group(1), "source": "presubmit_pr"},
                                run_task_id=args.task)
+            offer = _light_ci_line(conn, created.group(1), created.group(0))
+            if offer:
+                print(offer)
     except Refused as exc:
         print(f"PRESUBMIT_PR: refused: {exc}")
         return 1
