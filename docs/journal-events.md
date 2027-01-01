@@ -167,9 +167,13 @@ secretary, and the secretary is the actor that writes this one.
 | `fix_pushed`    | `task`, `branch`, `head` (別名 `commit` / `sha`) | secretary | secretary（`tools/refresh_open_prs.py` も書く: `pr`, `repo`, `head`, `source=refresh_open_prs`） | —            |
 | `pr_opened`     | `task`, `pr`, `url`                     | secretary | secretary  | —            |
 | `prs_opened`    | `count`, `prs[]`                        | secretary | secretary  | —            |
+| `light_ci_offered` | `repo` (`OWNER/REPO`), `task`        | secretary | secretary  | —            |
 | `pr_merged`     | `task`, `pr`, `repo`, `pr_url`, `merge_commit`, `head`, `merged_at`, `pattern`, `auto_completed` | run_complete_on_merge | `run_complete_on_merge.py` | —            |
 | `prs_merged`    | `count`, `prs[]`                        | secretary | secretary  | —            |
 | `prs_pushed`    | `count`, `branches[]`                   | secretary | secretary  | —            |
+
+`light_ci_offered` は、CI の無いリポジトリに軽い CI を人へ提案した時点で窓口が記録する（[`docs/operations/light-ci.md`](./operations/light-ci.md)）。
+`tools/presubmit.py pr --create` が読み、同じ `repo` の行があれば（大文字小文字は区別しない）`LIGHT_CI: offer` を二度と出さない。
 
 `fix_pushed` の sha フィールドは、この catalog が長らく `commit` と書いて
 いた一方で、**実際の emitter は一貫して `head` を書いてきた**（本リポジトリ

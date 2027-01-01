@@ -99,7 +99,8 @@ SED_PRINT = re.compile(r"[0-9]+(,[0-9$]+)?p|\$p")  # `sed -n 10,20p`; sed script
 FORM = ("merge with exactly: gh pr merge <number> --repo <OWNER/REPO> --squash|--merge|--rebase"
         " --match-head-commit <full head SHA> [--delete-branch], alone on one line,"
         " so the acceptance gate can read it. A PR this form cannot merge (e.g. a repo without CI)"
-        " is merged by a human in the GitHub web UI")
+        " is merged by a human in the GitHub web UI"
+        " (a repo without CI can get a light one: docs/operations/light-ci.md)")
 
 
 class Deny(Exception):
@@ -223,7 +224,8 @@ def decide(command: str, project: Path) -> str:
     if ci_head != want:
         raise Deny(f"no passed ci_completed for {repo}#{pr['number']} at {want[:12]}"
                    f" (latest: {(ci_head or 'not passed / no full head')[:12]}); watch CI with /pr-watch-pane"
-                   " first. A repo without CI has no passed run: a human merges it in the GitHub web UI")
+                   " first. A repo without CI has no passed run: a human merges it in the GitHub web UI"
+                   " (to add a light CI: docs/operations/light-ci.md)")
     prefix = pr["url"].rsplit("/pull/", 1)[0]
     slug = "/".join(prefix.split("/")[-2:])
     remote = prefix + ".git" if prefix.startswith("https://") else prefix

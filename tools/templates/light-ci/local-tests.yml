@@ -1,0 +1,38 @@
+name: local-tests
+
+# No tests run here. This only reads the mark (commit status "local-tests") that
+# scripts/local-tests.sh puts on a commit whose tests passed. See docs/local-tests.md.
+on:
+  pull_request:
+
+permissions:
+  statuses: read
+
+concurrency:
+  group: local-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  local-tests-passed:
+    name: local-tests-passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The mark may arrive just after the commit is pushed, so look every 10 seconds, up to 90.
+          for i in 0 1 2 3 4 5 6 7 8 9; do
+            state=$(gh api "repos/$REPO/commits/$SHA/status?per_page=100" \
+              --jq '[.statuses[] | select(.context == "local-tests")][0].state // ""') ||
+              { echo "::error::cannot read the commit status"; exit 1; }
+            case "$state" in
+              success) echo "local-tests = success"; exit 0 ;;
+              failure | error) echo "::error::local-tests = $state"; exit 1 ;;
+            esac
+            if [ "$i" -lt 9 ]; then sleep 10; fi
+          done
+          echo "::error::no local-tests mark. Run scripts/local-tests.sh run and mark, then re-run this job"
+          exit 1

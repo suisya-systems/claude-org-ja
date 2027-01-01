@@ -135,12 +135,13 @@ class PresubmitTests(unittest.TestCase):
         )
 
     def fake_gh(self) -> Path:
-        """A gh that records its arguments (one per line) and prints a PR URL."""
+        """A gh that records the arguments of ``pr create|edit`` (one per line) and prints a PR URL."""
         fake = self.tmp / "bin"
         fake.mkdir(exist_ok=True)
         calls = self.tmp / "gh-calls.txt"
         gh = fake / "gh"
-        gh.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{calls}"\n'
+        gh.write_text('#!/bin/sh\ncase "$2" in create|edit) '
+                      f'printf "%s\\n" "$@" > "{calls}" ;; esac\n'
                       'echo https://github.com/o/p/pull/12\n', encoding="utf-8")
         gh.chmod(0o755)
         return calls
